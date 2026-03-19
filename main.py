@@ -3,6 +3,7 @@ import time
 from fastapi import FastAPI, HTTPException
 from contextlib import asynccontextmanager
 from redis import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 from models import CartItem, CartItemUpdate
 from cart_service import (
     add_to_cart,
@@ -34,7 +35,8 @@ def ensure_redis_running():
         redis_con.ping()
         print("✅  Redis is already running.")
         return
-    except Exception:
+    except (RedisConnectionError, RedisTimeoutError):
+        # Redis client couldn't reach the server — expected when it's not started yet
         pass
 
     print("⚠️   Redis is not reachable. Attempting to start via Docker …")
@@ -82,16 +84,15 @@ def ensure_redis_running():
             redis_con.ping()
             print(f"✅  Redis is now reachable (after {attempt + 1}s).")
             return
-        except Exception:
+        except (RedisConnectionError, RedisTimeoutError):
             print(f"   … waiting for Redis ({attempt + 1}/10)")
 
     raise RuntimeError(
         "Redis container was started but did not become reachable within 10 seconds."
     )
 
-
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(fastapi_app: FastAPI):
     ensure_redis_running()
     yield
 
@@ -103,6 +104,7 @@ app = FastAPI(
     lifespan=lifespan,
     root_path="/api/cart",
 )
+
 # ---------- Health check ----------
 # Simple ping endpoint to verify the service is live.
 # Does not touch Redis — always returns 200 if the server is up.
@@ -113,11 +115,27 @@ def index():
         "message": "Shopping Cart Service is running"
     }
 
+# ---------- Get cart for a user ----------
+# GET /getallproduct/{user_id}
+# Fetches all items currently in the user's cart.
+# Returns an empty cart dict if the user has no items (not a 404).
+@app.get("/getallproduct/{user_id}")
+def fetch_cart(user_id: str):
+    try:
+        result = get_cart(redis_con, user_id)
+        return {
+            "success": True,
+            "cart": result  # list/dict of cart items from Redis
+        }
+    except ConnectionError:
+        raise HTTPException(status_code=503, detail="Redis is unavailable. Try again later.")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch cart: {str(e)}")
 
 # ---------- Add a product ----------
-# POST /{user_id}/items
+# POST /addproduct/{user_id}
 # Accepts a CartItem body and stores it in the user's Redis cart.
-@app.post("/{user_id}/items")
+@app.post("/addproduct/{user_id}")
 def add_item(user_id: str, item: CartItem):
     try:
         result = add_to_cart(redis_con, user_id, item)
@@ -132,39 +150,12 @@ def add_item(user_id: str, item: CartItem):
         # Catch-all for unexpected errors (bad data, serialization issues, etc.)
         raise HTTPException(status_code=500, detail=f"Failed to add item: {str(e)}")
 
-
-# ---------- Remove a product ----------
-# DELETE /{user_id}/items/{product_id}
-# Removes a specific product from the user's cart.
-# Returns 404 if the product doesn't exist in the cart.
-@app.delete("/{user_id}/items/{product_id}")
-def remove_item(user_id: str, product_id: str):
-    try:
-        result = remove_from_cart(redis_con, user_id, product_id)
-
-        # cart_service returns None when the product_id wasn't found in the cart
-        if result is None:
-            raise HTTPException(status_code=404, detail="Product not found in cart")
-
-        return {
-            "success": True,
-            **result
-        }
-    except HTTPException:
-        # Re-raise 404 and other intentional HTTP errors without wrapping them
-        raise
-    except ConnectionError:
-        raise HTTPException(status_code=503, detail="Redis is unavailable. Try again later.")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to remove item: {str(e)}")
-
-
 # ---------- Update quantity ----------
-# PATCH /{user_id}/items/{product_id}
+# PATCH /updatequantity/{user_id}/{product_id}
 # Updates the quantity of an existing cart item.
 # Accepts a CartItemUpdate body which contains the new quantity.
 # Returns 404 if the product doesn't exist in the cart.
-@app.patch("/{user_id}/items/{product_id}")
+@app.patch("/updatequantity/{user_id}/{product_id}")
 def update_item(user_id: str, product_id: str, update: CartItemUpdate):
     try:
         # Pass only the quantity field from the update model to the service
@@ -189,30 +180,36 @@ def update_item(user_id: str, product_id: str, update: CartItemUpdate):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to update item: {str(e)}")
 
-
-# ---------- Get cart for a user ----------
-# GET /{user_id}
-# Fetches all items currently in the user's cart.
-# Returns an empty cart dict if the user has no items (not a 404).
-@app.get("/{user_id}")
-def fetch_cart(user_id: str):
+# ---------- Remove a product ----------
+# DELETE /removeitem/{user_id}/{product_id}
+# Removes a specific product from the user's cart.
+# Returns 404 if the product doesn't exist in the cart.
+@app.delete("/removeitem/{user_id}/{product_id}")
+def remove_item(user_id: str, product_id: str):
     try:
-        result = get_cart(redis_con, user_id)
+        result = remove_from_cart(redis_con, user_id, product_id)
+
+        # cart_service returns None when the product_id wasn't found in the cart
+        if result is None:
+            raise HTTPException(status_code=404, detail="Product not found in cart")
+
         return {
             "success": True,
-            "cart": result  # list/dict of cart items from Redis
+            **result
         }
+    except HTTPException:
+        # Re-raise 404 and other intentional HTTP errors without wrapping them
+        raise
     except ConnectionError:
         raise HTTPException(status_code=503, detail="Redis is unavailable. Try again later.")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch cart: {str(e)}")
-
+        raise HTTPException(status_code=500, detail=f"Failed to remove item: {str(e)}")
 
 # ---------- Clear cart for a user ----------
-# DELETE /{user_id}
+# DELETE /removecart/{user_id}
 # Deletes the entire cart for a user from Redis.
 # Returns 404 if the user has no cart (key doesn't exist in Redis).
-@app.delete("/{user_id}")
+@app.delete("/removecart/{user_id}")
 def empty_cart(user_id: str):
     try:
         result = clear_cart(redis_con, user_id)
