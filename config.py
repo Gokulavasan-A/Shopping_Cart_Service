@@ -4,6 +4,11 @@ from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from error_logger import init_db, close_db
+from apscheduler.schedulers.background import BackgroundScheduler
+from cart_snapshot import save_cart_to_sql
+from cart_service import get_cart, clear_cart
+
+TTL_SECONDS = 86400  # 1 day
 
 # ── Settings (auto-loaded from .env) ─────────────────────────────────────────
 class Settings(BaseSettings):
@@ -69,11 +74,35 @@ def ensure_redis_running() -> None:
 
     raise RuntimeError("Redis did not become reachable within 10 seconds.")
 
+def _check_ttl_expiry() -> None:
+    """
+    Scans all cart:* keys in Redis, saves and removes carts
+    that are about to expire within the next check interval.
+    """
+    keys = redis_con.keys("cart:*")
+    for key in keys:
+        ttl = redis_con.ttl(key)
+        if ttl == -1:
+            # No TTL set yet — assign one
+            redis_con.expire(key, TTL_SECONDS)
+        elif ttl <= 0:
+            # Already expired or about to — save and clear
+            user_id = key.split(":", 1)[1]
+            cart = get_cart(redis_con, user_id)
+            if cart:
+                save_cart_to_sql(cart, reason="ttl_expiry")
+            redis_con.delete(key)
 
 # ── Lifecycle helpers ─────────
 def startup() -> None:
     ensure_redis_running()
     init_db(settings.postgres_dsn)
+
+    # Start TTL expiry background job — runs every hour
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(_check_ttl_expiry, "interval", hours=1)
+    scheduler.start()
+    print("✅  TTL expiry scheduler started.")
 
 def shutdown() -> None:
     close_db()

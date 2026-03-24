@@ -24,7 +24,7 @@
   <component name="Git.Settings">
     <option name="RECENT_BRANCH_BY_REPOSITORY">
       <map>
-        <entry key="$PROJECT_DIR$" value="Development" />
+        <entry key="$PROJECT_DIR$" value="Error_Logger_implementation" />
       </map>
     </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -55,7 +55,7 @@
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
     "RunOnceActivity.git.unshallow": "true",
-    "git-widget-placeholder": "Error__Logger__implementation",
+    "git-widget-placeholder": "cart__snapshot__implementation",
     "settings.editor.selected.configurable": "vcs.Git"
   },
   "keyToStringList": {
@@ -105,7 +105,15 @@
       <option name="project" value="LOCAL" />
       <updated>1773943578947</updated>
     </task>
-    <option name="localTasksCounter" value="4" />
+    <task id="LOCAL-00004" summary="sql server connection and logger implementation">
+      <option name="closed" value="true" />
+      <created>1774102938134</created>
+      <option name="number" value="00004" />
+      <option name="presentableId" value="LOCAL-00004" />
+      <option name="project" value="LOCAL" />
+      <updated>1774102938134</updated>
+    </task>
+    <option name="localTasksCounter" value="5" />
     <servers />
   </component>
   <component name="Vcs.Log.Tabs.Properties">
@@ -157,6 +165,7 @@
     <MESSAGE value="implementing the redis server startup at the time of startup of the project and also added try-catch for the API" />
     <MESSAGE value="small alignment changes in main.py" />
     <MESSAGE value="added try-catch and comment line in the cart_service.py" />
-    <option name="LAST_COMMIT_MESSAGE" value="added try-catch and comment line in the cart_service.py" />
+    <MESSAGE value="sql server connection and logger implementation" />
+    <option name="LAST_COMMIT_MESSAGE" value="sql server connection and logger implementation" />
   </component>
 </project>

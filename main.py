@@ -4,7 +4,8 @@ from models import CartItem, CartItemUpdate
 from config import redis_con, startup, shutdown
 from error_logger import log_error
 from cart_service import add_to_cart, remove_from_cart, update_cart_item, get_cart, clear_cart
-
+from cart_snapshot import save_cart_to_sql
+from fastapi.middleware.cors import CORSMiddleware
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -19,6 +20,13 @@ app = FastAPI(
     description="Temporary cart management",
     lifespan=lifespan,
     root_path="/api/cart",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],  # your React dev server
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -109,3 +117,38 @@ def empty_cart(user_id: str):
     except Exception as e:
         log_error("empty_cart", e, user_id=user_id)
         raise HTTPException(500, f"Failed to clear cart: {e}")
+
+# ── Checkout ──────────────────────────────────────────────────────────────────
+@app.post("/checkout/{user_id}")
+def checkout(user_id: str):
+    try:
+        cart = get_cart(redis_con, user_id)
+        if cart is None:
+            raise HTTPException(404, f"No cart found for user '{user_id}'")
+
+        save_cart_to_sql(cart, reason="checkout")
+        clear_cart(redis_con, user_id)        # wipe Redis after saving
+
+        return {"success": True, "message": "Checkout successful", "order": cart}
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_error("checkout", e, user_id=user_id)
+        raise HTTPException(500, f"Checkout failed: {e}")
+
+
+# ── Logout ────────────────────────────────────────────────────────────────────
+@app.post("/logout/{user_id}")
+def logout(user_id: str):
+    try:
+        cart = get_cart(redis_con, user_id)
+        if cart:
+            save_cart_to_sql(cart, reason="logout")  # save but keep Redis cart
+
+        return {"success": True, "message": f"User '{user_id}' logged out"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_error("logout", e, user_id=user_id)
+        raise HTTPException(500, f"Logout failed: {e}")
+
