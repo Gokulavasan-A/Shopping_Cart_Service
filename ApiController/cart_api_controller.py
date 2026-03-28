@@ -8,7 +8,7 @@ router = APIRouter()
 
 # ── Get cart items ─────────────────────────────────────────────────────────────────────────────────
 @router.get("/getcartitems/{user_id}")
-def fetch_cart(user_id: str):
+def fetch_cart(user_id: int):
     try:
         return {"success": True, "cart": get_cart(redis_con, user_id)}
     except ConnectionError as e:
@@ -22,7 +22,7 @@ def fetch_cart(user_id: str):
 
 # ── Method to add product to the cart ─────────────────────────────────────────────────────────────────────────────────
 @router.post("/additems/{user_id}")
-def add_item(user_id: str, item: CartItem):
+def add_item(user_id: int, item: CartItem):
     try:
         return {"success": True, **add_to_cart(redis_con, user_id, item)}
     except ConnectionError as e:
@@ -35,7 +35,7 @@ def add_item(user_id: str, item: CartItem):
 
 # ── Method to update quantity of an item ──────────────────────────────────────────────────────────────────────────
 @router.patch("/updatequantity/{user_id}/{product_id}")
-def update_item(user_id: str, product_id: str, update: CartItemUpdate):
+def update_item(user_id: int, product_id: int, update: CartItemUpdate):
     try:
         result = update_cart_item(redis_con, user_id, product_id, update.quantity)
         if result is None:
@@ -56,7 +56,7 @@ def update_item(user_id: str, product_id: str, update: CartItemUpdate):
 
 # ── Method to remove cart item ──────────────────────────────────────────────────────────────────────────────
 @router.delete("/removeitem/{user_id}/{product_id}")
-def remove_item(user_id: str, product_id: str):
+def remove_item(user_id: int, product_id: int):
     try:
         result = remove_from_cart(redis_con, user_id, product_id)
         if result is None:
@@ -74,7 +74,7 @@ def remove_item(user_id: str, product_id: str):
 
 # ── Method to clear cart items ───────────────────────────────────────────────────────────────────────────────
 @router.delete("/removecart/{user_id}")
-def empty_cart(user_id: str):
+def empty_cart(user_id: int):
     try:
         result = clear_cart(redis_con, user_id)
         if result is None:
@@ -92,7 +92,7 @@ def empty_cart(user_id: str):
 
 # ── Method to checkout the cart ─────────────────────────────────────────────────────────────────────────────────
 @router.post("/checkout/{user_id}")
-def checkout(user_id: str):
+def checkout(user_id: int):
     """
     Full checkout flow handled inside save_on_checkout():
       1. Read Redis cart
@@ -116,7 +116,7 @@ def checkout(user_id: str):
 
 # ── Logout ────────────────────────────────────────────────────
 @router.post("/logout/{user_id}")
-def logout(user_id: str):
+def logout(user_id: int):
     """
     Full logout flow handled inside save_on_logout():
       1. Read Redis cart

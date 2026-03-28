@@ -1,5 +1,4 @@
 import json
-import uuid
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 from CommonHelper.execute_sp import execute_command, fetch_one
@@ -14,7 +13,7 @@ def _cart_key(user_id: str) -> str:
     return f"cart:{user_id}"
 
 
-def _build_summary(user_id: str, raw_items: dict) -> CartSummary:
+def _build_summary(user_id: int, raw_items: dict) -> CartSummary:
     records: list[CartItemRecord] = []
 
     for product_id, json_str in raw_items.items():
@@ -30,9 +29,9 @@ def _build_summary(user_id: str, raw_items: dict) -> CartSummary:
 
         records.append(
             CartItemRecord(
-                cart_id=data["cart_id"],
+                cart_id=data.get("cart_id", 0),
                 user_id=user_id,
-                product_id=product_id,
+                product_id=int(product_id),
                 quantity=data["quantity"],
                 price=data["price"],
                 total_Price=total_price,
@@ -70,9 +69,9 @@ def _cart_summary_to_json(cart: CartSummary) -> str:
 #  REDIS OPERATIONS
 # ─────────────────────────────────────────────────────────────
 
-def get_cart(redis: Redis, user_id: str) -> CartSummary | None:
+def get_cart(redis: Redis, user_id: int) -> CartSummary | None:
     try:
-        key = _cart_key(user_id)
+        key = _cart_key(str(user_id))
 
         # exists() returns the number of matching keys — 0 means cart doesn't exist yet
         if not redis.exists(key):
@@ -88,12 +87,13 @@ def get_cart(redis: Redis, user_id: str) -> CartSummary | None:
         raise RuntimeError(f"Unexpected error while fetching cart: {str(e)}")
 
 
-def add_to_cart(redis: Redis, user_id: str, item: CartItem) -> dict:
+def add_to_cart(redis: Redis, user_id: int, item: CartItem) -> dict:
     try:
-        key = _cart_key(user_id)
+        key = _cart_key(str(user_id))
+        field = str(item.product_id)
 
         # Check if this product already exists in the user's cart hash
-        existing_json = redis.hget(key, item.product_id)
+        existing_json = redis.hget(key, field)
 
         if existing_json:
             # Product exists — increment its quantity instead of creating a duplicate
@@ -102,25 +102,23 @@ def add_to_cart(redis: Redis, user_id: str, item: CartItem) -> dict:
             except json.JSONDecodeError:
                 # Stored value is corrupted — overwrite it with a fresh entry
                 existing = {
-                    "cart_id": str(uuid.uuid4()),
                     "product_id": item.product_id,
                     "quantity": 0,
                     "price": item.price,
                 }
 
             existing["quantity"] += item.quantity
-            redis.hset(key, item.product_id, json.dumps(existing))
+            redis.hset(key, field, json.dumps(existing))
             new_quantity = existing["quantity"]
             message = "Item quantity updated in cart"
         else:
             # Product is new — create a fresh cart entry with a unique cart_id
             entry = {
-                "cart_id": str(uuid.uuid4()),
                 "product_id": item.product_id,
                 "quantity": item.quantity,
                 "price": item.price,
             }
-            redis.hset(key, item.product_id, json.dumps(entry))
+            redis.hset(key, field, json.dumps(entry))
             new_quantity = item.quantity
             message = "Item added to cart"
 
@@ -136,18 +134,19 @@ def add_to_cart(redis: Redis, user_id: str, item: CartItem) -> dict:
         raise RuntimeError(f"Unexpected error while adding to cart: {str(e)}")
 
 
-def update_cart_item(redis: Redis, user_id: str, product_id: str, quantity: int) -> dict | None:
+def update_cart_item(redis: Redis, user_id: int, product_id: int, quantity: int) -> dict | None:
     try:
-        key = _cart_key(user_id)
+        key = _cart_key(str(user_id))
+        field = str(product_id)
 
         # Check if the product exists before attempting an update
-        existing_json = redis.hget(key, product_id)
+        existing_json = redis.hget(key, field)
         if not existing_json:
             return None  # Caller (route) will raise 404
 
         if quantity == 0:
             # Treat quantity=0 as a remove request — no point keeping a zero-qty item
-            redis.hdel(key, product_id)
+            redis.hdel(key, field)
             return {
                 "message": "Item removed from cart (quantity set to 0)",
                 "product_id": product_id,
@@ -162,7 +161,7 @@ def update_cart_item(redis: Redis, user_id: str, product_id: str, quantity: int)
 
         # Update only the quantity — price and cart_id remain unchanged
         existing["quantity"] = quantity
-        redis.hset(key, product_id, json.dumps(existing))
+        redis.hset(key, field, json.dumps(existing))
 
         return {
             "message": "Item quantity updated",
@@ -179,12 +178,13 @@ def update_cart_item(redis: Redis, user_id: str, product_id: str, quantity: int)
         raise RuntimeError(f"Unexpected error while updating cart item: {str(e)}")
 
 
-def remove_from_cart(redis: Redis, user_id: str, product_id: str) -> dict | None:
+def remove_from_cart(redis: Redis, user_id: int, product_id: int) -> dict | None:
     try:
-        key = _cart_key(user_id)
+        key = _cart_key(str(user_id))
+        field = str(product_id)
 
         # hdel returns the number of fields deleted — 0 means product wasn't in the cart
-        removed = redis.hdel(key, product_id)
+        removed = redis.hdel(key, field)
         if removed == 0:
             return None  # Caller (route) will raise 404
 
@@ -199,9 +199,9 @@ def remove_from_cart(redis: Redis, user_id: str, product_id: str) -> dict | None
         raise RuntimeError(f"Unexpected error while removing from cart: {str(e)}")
 
 
-def clear_cart(redis: Redis, user_id: str) -> dict | None:
+def clear_cart(redis: Redis, user_id: int) -> dict | None:
     try:
-        key = _cart_key(user_id)
+        key = _cart_key(str(user_id))
 
         # Check if the cart exists before attempting to delete
         if not redis.exists(key):
@@ -267,7 +267,7 @@ def sync_cart_to_sql(cart: CartSummary, reason: str) -> int | None:
 #  and handles any extra steps specific to that scenario.
 # ─────────────────────────────────────────────────────────────
 
-def save_on_checkout(redis: Redis, user_id: str) -> dict:
+def save_on_checkout(redis: Redis, user_id: int) -> dict:
     """
     Checkout scenario:
       1. Read Redis cart — raise if empty
@@ -303,7 +303,7 @@ def save_on_checkout(redis: Redis, user_id: str) -> dict:
     return order
 
 
-def save_on_logout(redis: Redis, user_id: str) -> None:
+def save_on_logout(redis: Redis, user_id: int) -> None:
     """
     Logout scenario:
       1. Read Redis cart
@@ -314,16 +314,18 @@ def save_on_logout(redis: Redis, user_id: str) -> None:
     Cart stays 'active' in SQL. Items are safely persisted.
     Empty cart users still get a logout_saved history entry.
     """
-    cart = get_cart(redis, user_id)
+    try:
+        cart = get_cart(redis, user_id)
 
-    if cart and cart.items:
-        sync_cart_to_sql(cart, reason="logout")
+        if cart and cart.items:
+            sync_cart_to_sql(cart, reason="logout")
 
-    # Log logout event regardless of whether cart had items
-    execute_command("CALL sp_logout(%s)", (int(user_id),))
+        # Log logout event regardless of whether cart had items
+        execute_command("CALL sp_logout(%s)", (int(user_id),))
+    except Exception as e:
+        raise RuntimeError(f"Unexpected error while adding to cart: {str(e)}")
 
-
-def save_on_ttl_expiry(redis: Redis, user_id: str) -> None:
+def save_on_ttl_expiry(redis: Redis, user_id: int) -> None:
     """
     Redis TTL expiry scenario (called by _check_ttl_expiry scheduler):
       1. Read Redis cart BEFORE the key is deleted
@@ -339,7 +341,7 @@ def save_on_ttl_expiry(redis: Redis, user_id: str) -> None:
         sync_cart_to_sql(cart, reason="ttl_expiry")
 
 
-def save_on_abandoned(redis: Redis, user_id: str) -> None:
+def save_on_abandoned(redis: Redis, user_id: int) -> None:
     """
     Abandoned cart scenario (called by scheduler before sp_mark_abandoned_carts):
       Sync latest Redis state to SQL first so the DB snapshot

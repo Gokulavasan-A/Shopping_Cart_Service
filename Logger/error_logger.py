@@ -2,10 +2,10 @@ import traceback
 from CommonHelper.execute_sp import execute_command
 
 # ── Insert one error row into error_logs. ───────────────────────────────────────────────────────
-def log_error(endpoint: str,error: Exception,user_id: str | None = None,) -> None:
+def log_error(endpoint: str,error: Exception,user_id: int | None = None,) -> None:
     params = (
         endpoint,
-        user_id,
+        str(user_id),
         type(error).__name__,
         str(error),
         traceback.format_exc(),
