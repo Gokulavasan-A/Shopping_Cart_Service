@@ -73,19 +73,51 @@ def get_cart(redis: Redis, user_id: int) -> CartSummary | None:
     try:
         key = _cart_key(str(user_id))
 
-        # exists() returns the number of matching keys — 0 means cart doesn't exist yet
-        if not redis.exists(key):
-            return None  # Caller (route) will return empty or 404
+        if redis.exists(key):
+            raw = redis.hgetall(key)
+            return _build_summary(user_id, raw)
 
-        # hgetall returns all field-value pairs in the hash as a dict
-        raw = redis.hgetall(key)
-        return _build_summary(user_id, raw)
+        return restore_cart_from_db(redis, user_id)
 
     except (RedisConnectionError, RedisTimeoutError) as e:
         raise ConnectionError(f"Redis is unavailable: {str(e)}")
     except Exception as e:
         raise RuntimeError(f"Unexpected error while fetching cart: {str(e)}")
 
+def restore_cart_from_db(redis: Redis, user_id: int) -> CartSummary | None:
+    """
+    Called when Redis has no cart key for the user.
+    Reads the active cart from SQL and re-hydrates Redis
+    so all subsequent operations work normally.
+    """
+    result = fetch_one(
+        "SELECT fn_get_active_cart(%s) AS cart",
+        (user_id,)
+    )
+
+    cart_json = result.get("cart")
+    if not cart_json:
+        return None                        # no active cart in DB either
+
+    # cart_json is already a dict (psycopg2 parses jsonb automatically)
+    items = cart_json.get("items", [])
+    if not items:
+        return None
+
+    # Re-hydrate Redis hash so future add/update/remove work normally
+    key = f"cart:{user_id}"
+    for item in items:
+        field = str(item["product_id"])
+        entry = {
+            "product_id": item["product_id"],
+            "quantity":   item["quantity"],
+            "price":      float(item["unit_price"]),
+        }
+        redis.hset(key, field, json.dumps(entry))
+
+    # Now read back through normal path to build CartSummary
+    raw = redis.hgetall(key)
+    return _build_summary(user_id, raw)
 
 def add_to_cart(redis: Redis, user_id: int, item: CartItem) -> dict:
     try:

@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from ApiController import cart_api_controller, product_api_controller
+from ApiController import cart_api_controller, product_api_controller, order_api_controller
 from Config.app_config import startup, shutdown
 from fastapi.middleware.cors import CORSMiddleware
 #import logging
@@ -29,3 +29,4 @@ app.add_middleware(
 
 app.include_router(cart_api_controller.router, prefix="/api/cart")
 app.include_router(product_api_controller.router, prefix="/api/product")
+app.include_router(order_api_controller.router, prefix="/api/order")
