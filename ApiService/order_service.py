@@ -1,12 +1,10 @@
+# ApiService/order_service.py
 import json
+
 from CommonHelper.execute_sp import fetch_one, execute_command
 from Models.order_model import (
-    CheckoutRequest,
-    OrderListResponse,
-    OrderRecord,
-    OrderStatus,
-    UpdateOrderStatusRequest,
-    VALID_TRANSITIONS,
+    CheckoutRequest, OrderListResponse, OrderRecord,
+    OrderStatus, UpdateOrderStatusRequest, VALID_TRANSITIONS,
 )
 
 
@@ -40,11 +38,8 @@ def create_order(payload: CheckoutRequest) -> OrderRecord:
 
 
 def get_order(order_id: int) -> OrderRecord:
-    result = fetch_one(
-        "SELECT fn_get_order(%s) AS order_data",
-        (order_id,)
-    )
-    data = result.get("order_data")
+    result = fetch_one("SELECT fn_get_order(%s) AS order_data", (order_id,))
+    data   = result.get("order_data")
     if not data:
         raise ValueError(f"Order {order_id} not found")
     return OrderRecord(**data)
@@ -65,26 +60,21 @@ def list_orders(
         "SELECT fn_list_orders(%s, %s::order_status_enum, %s, %s) AS data",
         (user_id, status.value if status else None, page, page_size)
     )
-
     data = result.get("data")
     if not data:
         return OrderListResponse(total=0, page=page, page_size=page_size, orders=[])
-
     return OrderListResponse(**data)
 
 
 def update_order_status(order_id: int, payload: UpdateOrderStatusRequest) -> OrderRecord:
-    order = get_order(order_id)
-
+    order   = get_order(order_id)
     allowed = VALID_TRANSITIONS.get(order.status, set())
     if payload.status not in allowed:
         raise ValueError(
             f"Cannot transition from '{order.status.value}' to '{payload.status.value}'"
         )
-
     execute_command(
         "CALL sp_update_order_status(%s, %s::order_status_enum)",
         (order_id, payload.status.value)
     )
-
     return get_order(order_id)

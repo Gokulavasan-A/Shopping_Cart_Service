@@ -54,7 +54,7 @@ class UpdateOrderStatusRequest(BaseModel):
 
 class OrderItemRecord(BaseModel):
     order_item_id: int
-    order_id:      int
+    order_id:      Optional[int] = None
     product_id:    int
     quantity:      int
     unit_price:    float

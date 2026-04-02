@@ -329,9 +329,6 @@ def save_on_checkout(redis: Redis, user_id: int) -> dict:
     )
     order = result.get("p_result")
 
-    # Wipe Redis only after SQL is committed
-    clear_cart(redis, user_id)
-
     return order
 
 

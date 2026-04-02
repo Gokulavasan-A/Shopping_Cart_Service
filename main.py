@@ -1,8 +1,14 @@
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+
 from ApiController import cart_api_controller, product_api_controller, order_api_controller
 from Config.app_config import startup, shutdown
-from fastapi.middleware.cors import CORSMiddleware
+
 #import logging
 
 #logging.basicConfig(level=logging.INFO)
@@ -30,3 +36,16 @@ app.add_middleware(
 app.include_router(cart_api_controller.router, prefix="/api/cart")
 app.include_router(product_api_controller.router, prefix="/api/product")
 app.include_router(order_api_controller.router, prefix="/api/order")
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Consistent JSON for Pydantic/query validation failures (422)."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "success": False,
+            "message": "Request validation failed",
+            "detail": exc.errors(),
+        },
+    )

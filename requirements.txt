@@ -1,0 +1,40 @@
+# Shopping Cart Service — Python dependencies
+# pip install -r requirements.txt
+
+# ── Framework ──────────────────────────────────────────────────────────────────
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+pydantic==2.7.1
+pydantic-settings==2.3.0
+
+# ── Database ───────────────────────────────────────────────────────────────────
+psycopg2-binary==2.9.9
+
+# ── Cache ──────────────────────────────────────────────────────────────────────
+redis==5.0.4
+
+# ── Scheduler (already in your project) ────────────────────────────────────────
+apscheduler==3.10.4
+
+# ── SMS — TextBelt (open-source, free tier = 1 SMS/day) ────────────────────────
+# No SDK needed — plain HTTP REST API called with requests.
+# Free: use key="textbelt"  |  Paid: https://textbelt.com (~$0.01/SMS)
+# Self-host: https://github.com/typpo/textbelt
+requests==2.32.3
+
+# ── Payment — Razorpay (open-source SDK, free test mode) ──────────────────────
+# Free test keys at https://razorpay.com/
+# Test card: 4111 1111 1111 1111
+#razorpay==1.4.1
+
+# ── Email — smtplib is stdlib; Mailhog for local dev ──────────────────────────
+# docker run -d -p 1025:1025 -p 8025:8025 mailhog/mailhog
+# View emails: http://localhost:8025
+
+# ── Logging ────────────────────────────────────────────────────────────────────
+python-json-logger==2.0.7
+
+# ── Tests ──────────────────────────────────────────────────────────────────────
+pytest==8.2.0
+httpx==0.27.0
+pytest-asyncio==0.23.7
